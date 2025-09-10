@@ -1,0 +1,10 @@
+name: cloudfront-lambda-edge
+description: Demo for CloudFront with Lambda Edge to route requests
+runtime:
+  name: nodejs
+  options:
+    packagemanager: pnpm
+config:
+  pulumi:tags:
+    value:
+      pulumi:template: aws-typescript
