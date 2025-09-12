@@ -1,2 +1,4 @@
 config:
   aws:region: us-east-1
+  cloudfront-lambda-edge:router_lambda_memory_size: "128"
+  cloudfront-lambda-edge:router_lambda_timeout: "1"

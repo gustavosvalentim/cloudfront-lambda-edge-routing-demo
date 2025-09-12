@@ -1,6 +1,11 @@
 import * as pulumi from "@pulumi/pulumi";
 import * as aws from "@pulumi/aws";
 
+const config = new pulumi.Config();
+const stackName = pulumi.getStack();
+
+const getResourceName = (name: string) => name + "-" + stackName;
+
 const lambdaAssumeRole = new aws.iam.Role(
   "cloudfront-router-lambda-assume-role",
   {
@@ -20,20 +25,23 @@ const lambdaAssumeRole = new aws.iam.Role(
     managedPolicyArns: [
       "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
     ],
+    name: getResourceName("cloudfront-router-lambda-assume-role"),
   }
 );
 
 const lambda = new aws.lambda.Function(
   "cloudfront-router-lambda",
   {
+    name: getResourceName("cloudfront-router-lambda"),
     runtime: aws.lambda.Runtime.NodeJS22dX,
     handler: "index.handler",
     code: new pulumi.asset.AssetArchive({
       ".": new pulumi.asset.FileArchive("./lambda"),
     }),
     role: lambdaAssumeRole.arn,
-    memorySize: 128,
-    publish: true,
+    memorySize: config.requireNumber("router_lambda_memory_size"),
+    timeout: config.requireNumber("router_lambda_timeout"),
+    publish: true, // Lambda needs to be published to be used in CloudFront
   },
   { dependsOn: [lambdaAssumeRole] }
 );
@@ -45,8 +53,8 @@ const routerDistribution = new aws.cloudfront.Distribution(
     isIpv6Enabled: false,
     origins: [
       {
-        domainName: "webhook.site",
-        originId: "api_origin",
+        domainName: "dummy.origin",
+        originId: "dummy_origin",
         customOriginConfig: {
           originProtocolPolicy: "https-only",
           httpPort: 80,
@@ -56,7 +64,7 @@ const routerDistribution = new aws.cloudfront.Distribution(
       },
     ],
     defaultCacheBehavior: {
-      targetOriginId: "api_origin",
+      targetOriginId: "dummy_origin",
       viewerProtocolPolicy: "redirect-to-https",
       allowedMethods: [
         "DELETE",
@@ -71,11 +79,13 @@ const routerDistribution = new aws.cloudfront.Distribution(
       forwardedValues: {
         queryString: true,
         cookies: { forward: "all" },
+        headers: ['*'],
       },
       lambdaFunctionAssociations: [
         {
           eventType: "origin-request",
           lambdaArn: lambda.qualifiedArn,
+          includeBody: true, // This can be disabled if the Lambda@Edge function doesn't need the request body
         },
       ],
     },
@@ -93,5 +103,6 @@ const routerDistribution = new aws.cloudfront.Distribution(
     dependsOn: [lambda],
   }
 );
+
 export const distributionId = routerDistribution.id;
 export const distributionDomainName = routerDistribution.domainName;
